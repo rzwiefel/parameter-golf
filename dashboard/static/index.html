@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parameter Golf Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1117;
+      --surface:   #161b22;
+      --border:    #21262d;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --green:     #3fb950;
+      --yellow:    #d29922;
+      --blue:      #58a6ff;
+      --purple:    #bc8cff;
+      --red:       #f85149;
+      --orange:    #ffa657;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    header h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--text);
+    }
+    header h1 span { color: var(--green); }
+    #conn-status {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #conn-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+    #conn-dot.live { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    #conn-dot.error { background: var(--red); }
+
+    /* ── Layout ── */
+    .layout {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Sidebar ── */
+    aside {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-header {
+      padding: 12px 14px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .run-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0;
+    }
+    .track-label {
+      padding: 8px 14px 4px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .run-item {
+      padding: 8px 14px;
+      cursor: pointer;
+      border-left: 2px solid transparent;
+      transition: background 0.1s;
+    }
+    .run-item:hover { background: rgba(255,255,255,0.04); }
+    .run-item.active {
+      background: rgba(88,166,255,0.08);
+      border-left-color: var(--blue);
+    }
+    .run-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 4px;
+    }
+    .run-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge.running  { background: rgba(63,185,80,0.2);  color: var(--green);  }
+    .badge.completed { background: rgba(88,166,255,0.15); color: var(--blue);   }
+    .badge.idle     { background: rgba(139,148,158,0.2); color: var(--muted);  }
+    .badge.unknown  { background: rgba(139,148,158,0.1); color: var(--muted);  }
+    .run-bpb {
+      font-size: 11px;
+      font-family: "SF Mono", "Fira Code", monospace;
+      color: var(--orange);
+    }
+    .run-step {
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    /* ── Main ── */
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 14px;
+      gap: 8px;
+    }
+    .empty-state svg { opacity: 0.3; }
+
+    /* ── Cards row ── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .card-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-weight: 500;
+    }
+    .card-value {
+      font-size: 20px;
+      font-weight: 600;
+      font-family: "SF Mono", "Fira Code", monospace;
+      color: var(--text);
+    }
+    .card-value.good { color: var(--green); }
+    .card-value.highlight { color: var(--orange); }
+
+    /* ── Run header ── */
+    .run-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .run-title {
+      flex: 1;
+      min-width: 0;
+    }
+    .run-title h2 {
+      font-size: 16px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .run-title p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* ── Progress bar ── */
+    .progress-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .progress-bar-bg {
+      height: 6px;
+      background: var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--blue), var(--green));
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+
+    /* ── Charts ── */
+    .chart-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .chart-section h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 12px;
+    }
+    .chart-wrap {
+      position: relative;
+    }
+
+    /* ── Metadata table ── */
+    .meta-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .meta-section h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 6px 16px;
+    }
+    .meta-item {
+      display: flex;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .meta-key {
+      color: var(--muted);
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .meta-val {
+      font-family: "SF Mono", "Fira Code", monospace;
+      color: var(--text);
+      font-size: 11px;
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #30363d; }
+
+    .pulse {
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Parameter <span>Golf</span> · Training Dashboard</h1>
+  <div id="conn-status">
+    <div id="conn-dot"></div>
+    <span id="conn-text">Connecting…</span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="sidebar-header">Runs</div>
+    <div class="run-list" id="run-list">
+      <div style="padding:16px;font-size:12px;color:var(--muted)">Loading…</div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div class="empty-state" id="empty">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </svg>
+      <span>Select a run to view details</span>
+    </div>
+  </main>
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────────────────────
+const state = {
+  runs: {},          // id -> run object
+  selected: null,    // currently selected run id
+  charts: {},        // chart instances
+};
+
+// ── SSE ──────────────────────────────────────────────────────────────────────
+function connectSSE() {
+  const es = new EventSource('/stream');
+
+  es.onopen = () => {
+    document.getElementById('conn-dot').className = 'live';
+    document.getElementById('conn-text').textContent = 'Live';
+  };
+
+  es.addEventListener('new_run', e => {
+    const r = JSON.parse(e.data);
+    // Fetch full data for the new run
+    fetch(`/api/run/${r.id}`).then(r => r.json()).then(data => {
+      mergeRun(data);
+      renderSidebar();
+    });
+  });
+
+  es.addEventListener('run_update', e => {
+    const data = JSON.parse(e.data);
+    mergeRun(data);
+    renderSidebar();
+    if (state.selected === data.id) {
+      updateMainPanel(data.id);
+    }
+  });
+
+  es.onerror = () => {
+    document.getElementById('conn-dot').className = 'error';
+    document.getElementById('conn-text').textContent = 'Reconnecting…';
+    setTimeout(connectSSE, 3000);
+    es.close();
+  };
+}
+
+function mergeRun(data) {
+  if (!state.runs[data.id]) {
+    state.runs[data.id] = {};
+  }
+  Object.assign(state.runs[data.id], data);
+}
+
+// ── Initial Load ─────────────────────────────────────────────────────────────
+async function init() {
+  const runs = await fetch('/api/runs').then(r => r.json());
+  for (const r of runs) {
+    mergeRun(r);
+  }
+  renderSidebar();
+  connectSSE();
+
+  // Auto-select the most recently active run
+  const sorted = Object.values(state.runs).sort((a, b) => {
+    const score = r => (r.status === 'running' ? 2 : r.status === 'idle' ? 1 : 0);
+    return score(b) - score(a);
+  });
+  if (sorted.length > 0) {
+    selectRun(sorted[0].id);
+  }
+}
+
+// ── Sidebar ──────────────────────────────────────────────────────────────────
+function renderSidebar() {
+  const tracks = {};
+  for (const r of Object.values(state.runs)) {
+    if (!tracks[r.track]) tracks[r.track] = [];
+    tracks[r.track].push(r);
+  }
+
+  const el = document.getElementById('run-list');
+  el.innerHTML = '';
+
+  for (const [track, runs] of Object.entries(tracks)) {
+    const label = document.createElement('div');
+    label.className = 'track-label';
+    label.textContent = track.replace('track_', '').replace(/_/g, ' ');
+    el.appendChild(label);
+
+    runs.sort((a, b) => (b.last_step || 0) - (a.last_step || 0));
+    for (const r of runs) {
+      el.appendChild(makeRunItem(r));
+    }
+  }
+}
+
+function makeRunItem(r) {
+  const div = document.createElement('div');
+  div.className = 'run-item' + (r.id === state.selected ? ' active' : '');
+  div.dataset.id = r.id;
+
+  const bpb = r.final_val_bpb ?? r.latest_bpb;
+  const bpbStr = bpb ? bpb.toFixed(4) : '—';
+  const stepStr = r.total_steps
+    ? `${fmtNum(r.last_step)} / ${fmtNum(r.total_steps)}`
+    : (r.last_step ? fmtNum(r.last_step) : '—');
+
+  div.innerHTML = `
+    <div class="run-name" title="${r.name}">${r.name}</div>
+    <div class="run-meta">
+      <span class="badge ${r.status}">${r.status}</span>
+      <span class="run-bpb">${bpbStr} bpb</span>
+      <span class="run-step">${stepStr}</span>
+    </div>
+  `;
+
+  if (r.status === 'running') {
+    div.querySelector('.badge').classList.add('pulse');
+  }
+
+  div.addEventListener('click', () => selectRun(r.id));
+  return div;
+}
+
+// ── Select Run ───────────────────────────────────────────────────────────────
+async function selectRun(id) {
+  state.selected = id;
+  renderSidebar();
+
+  // Fetch full data if needed
+  const r = state.runs[id];
+  if (!r || !r.bpb_points) {
+    const data = await fetch(`/api/run/${id}`).then(r => r.json());
+    mergeRun(data);
+  }
+  updateMainPanel(id);
+}
+
+// ── Main Panel ───────────────────────────────────────────────────────────────
+function updateMainPanel(id) {
+  const r = state.runs[id];
+  if (!r) return;
+
+  document.getElementById('empty').style.display = 'none';
+  const main = document.getElementById('main');
+
+  // Check if we already built the panel for this id
+  let panel = document.getElementById(`panel-${CSS.escape(id)}`);
+  if (!panel) {
+    panel = buildPanel(id);
+    // Remove old panels
+    main.querySelectorAll('.run-panel').forEach(p => p.remove());
+    main.appendChild(panel);
+  } else {
+    // Remove other panels
+    main.querySelectorAll('.run-panel').forEach(p => {
+      if (p !== panel) p.remove();
+    });
+    panel.style.display = '';
+  }
+
+  refreshPanel(id);
+}
+
+function buildPanel(id) {
+  const panel = document.createElement('div');
+  panel.className = 'run-panel';
+  panel.id = `panel-${id}`;
+  panel.style.display = 'flex';
+  panel.style.flexDirection = 'column';
+  panel.style.gap = '16px';
+
+  panel.innerHTML = `
+    <div class="run-header">
+      <div class="run-title">
+        <h2 id="pt-name-${id}">…</h2>
+        <p id="pt-track-${id}">…</p>
+      </div>
+      <div id="pt-badge-${id}" class="badge">…</div>
+    </div>
+
+    <div class="cards" id="pt-cards-${id}"></div>
+
+    <div class="progress-wrap" id="pt-prog-${id}" style="display:none">
+      <div class="progress-label">
+        <span id="pt-prog-label-${id}">Progress</span>
+        <span id="pt-prog-pct-${id}">0%</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="pt-prog-fill-${id}" style="width:0%"></div>
+      </div>
+    </div>
+
+    <div class="chart-section">
+      <h3>BPB (Bits-Per-Byte) — lower is better</h3>
+      <div class="chart-wrap" style="height:260px">
+        <canvas id="chart-bpb-${id}"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-section">
+      <h3>Train Loss</h3>
+      <div class="chart-wrap" style="height:180px">
+        <canvas id="chart-loss-${id}"></canvas>
+      </div>
+    </div>
+
+    <div class="meta-section">
+      <h3>Run Config</h3>
+      <div class="meta-grid" id="pt-meta-${id}"></div>
+    </div>
+  `;
+
+  return panel;
+}
+
+function refreshPanel(id) {
+  const r = state.runs[id];
+  if (!r) return;
+
+  const bpb = r.final_val_bpb ?? r.latest_bpb;
+  const best = r.best_bpb ?? bpb;
+
+  // Header
+  document.getElementById(`pt-name-${id}`).textContent = r.name || id;
+  document.getElementById(`pt-track-${id}`).textContent = (r.track || '').replace('track_', '').replace(/_/g, ' ');
+  const badgeEl = document.getElementById(`pt-badge-${id}`);
+  badgeEl.className = `badge ${r.status}`;
+  badgeEl.textContent = r.status;
+  if (r.status === 'running') badgeEl.classList.add('pulse');
+
+  // Cards
+  const meta = r.metadata || {};
+  const cards = [
+    { label: 'Latest BPB', value: bpb ? bpb.toFixed(4) : '—', cls: bpb && bpb < 1.5 ? 'good' : 'highlight' },
+    { label: 'Best BPB', value: best ? best.toFixed(4) : '—', cls: 'good' },
+    { label: 'Val Points', value: (r.bpb_points || []).length },
+    { label: 'Model Params', value: meta.model_params ? fmtParams(meta.model_params) : '—' },
+    { label: 'Step', value: r.last_step ? fmtNum(r.last_step) : '—' },
+    { label: 'Batch Tokens', value: meta.train_batch_tokens ? fmtNum(meta.train_batch_tokens) : '—' },
+  ];
+  if (r.submission_size_bytes) {
+    cards.push({ label: 'Size (int8+zlib)', value: fmtBytes(r.submission_size_bytes) });
+  }
+  const cardsEl = document.getElementById(`pt-cards-${id}`);
+  cardsEl.innerHTML = cards.map(c => `
+    <div class="card">
+      <div class="card-label">${c.label}</div>
+      <div class="card-value ${c.cls || ''}">${c.value}</div>
+    </div>
+  `).join('');
+
+  // Progress bar
+  if (r.total_steps > 0) {
+    const pct = Math.min(100, Math.round((r.last_step / r.total_steps) * 100));
+    const progEl = document.getElementById(`pt-prog-${id}`);
+    progEl.style.display = '';
+    document.getElementById(`pt-prog-label-${id}`).textContent =
+      `Step ${fmtNum(r.last_step)} / ${fmtNum(r.total_steps)}`;
+    document.getElementById(`pt-prog-pct-${id}`).textContent = `${pct}%`;
+    document.getElementById(`pt-prog-fill-${id}`).style.width = `${pct}%`;
+  }
+
+  // Charts
+  updateBpbChart(id, r.bpb_points || []);
+  updateLossChart(id, r.train_loss_points || []);
+
+  // Metadata
+  const metaEl = document.getElementById(`pt-meta-${id}`);
+  const META_LABELS = {
+    model_params: 'Model Params',
+    world_size: 'GPUs',
+    grad_accum_steps: 'Grad Accum',
+    train_batch_tokens: 'Batch Tokens',
+    train_seq_len: 'Seq Len',
+    iterations: 'Max Iters',
+    attention_mode: 'Attn Mode',
+    num_heads: 'Heads',
+    num_kv_heads: 'KV Heads',
+    tie_embeddings: 'Tied Embeds',
+    warmup_steps: 'Warmup Steps',
+    tokenizer_kind: 'Tokenizer',
+  };
+  const metaItems = Object.entries(META_LABELS)
+    .filter(([k]) => meta[k])
+    .map(([k, label]) => `
+      <div class="meta-item">
+        <span class="meta-key">${label}</span>
+        <span class="meta-val">${meta[k]}</span>
+      </div>
+    `).join('');
+  metaEl.innerHTML = metaItems || '<span style="color:var(--muted);font-size:12px">No metadata yet</span>';
+}
+
+// ── Charts ───────────────────────────────────────────────────────────────────
+
+const CHART_DEFAULTS = {
+  responsive: true,
+  maintainAspectRatio: false,
+  animation: { duration: 300 },
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: '#1c2128',
+      borderColor: '#30363d',
+      borderWidth: 1,
+      titleColor: '#e6edf3',
+      bodyColor: '#8b949e',
+      padding: 10,
+    },
+  },
+  scales: {
+    x: {
+      grid: { color: 'rgba(255,255,255,0.04)' },
+      ticks: { color: '#8b949e', font: { size: 10 }, maxTicksLimit: 8 },
+    },
+    y: {
+      grid: { color: 'rgba(255,255,255,0.04)' },
+      ticks: { color: '#8b949e', font: { size: 10 }, maxTicksLimit: 6 },
+    },
+  },
+};
+
+function updateBpbChart(id, points) {
+  const canvasId = `chart-bpb-${id}`;
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  const labels = points.map(p => p.step);
+  const data = points.map(p => p.val_bpb);
+
+  if (state.charts[canvasId]) {
+    const chart = state.charts[canvasId];
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = data;
+    chart.update('none');
+    return;
+  }
+
+  const cfg = structuredClone(CHART_DEFAULTS);
+  cfg.scales.y.title = { display: true, text: 'BPB', color: '#8b949e', font: { size: 10 } };
+  cfg.scales.x.title = { display: true, text: 'Step', color: '#8b949e', font: { size: 10 } };
+  // Invert y so lower is better visually (but don't — users know lower=better)
+
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+  gradient.addColorStop(0, 'rgba(88,166,255,0.3)');
+  gradient.addColorStop(1, 'rgba(88,166,255,0.0)');
+
+  state.charts[canvasId] = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        borderColor: '#58a6ff',
+        backgroundColor: gradient,
+        borderWidth: 2,
+        pointRadius: points.length > 50 ? 0 : 3,
+        pointHoverRadius: 5,
+        tension: 0.3,
+        fill: true,
+      }],
+    },
+    options: cfg,
+  });
+}
+
+function updateLossChart(id, points) {
+  const canvasId = `chart-loss-${id}`;
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+
+  // Downsample if too many points (keep every Nth)
+  let pts = points;
+  if (pts.length > 500) {
+    const step = Math.ceil(pts.length / 500);
+    pts = pts.filter((_, i) => i % step === 0);
+  }
+
+  const labels = pts.map(p => p.step);
+  const data = pts.map(p => p.train_loss);
+
+  if (state.charts[canvasId]) {
+    const chart = state.charts[canvasId];
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = data;
+    chart.update('none');
+    return;
+  }
+
+  const cfg = structuredClone(CHART_DEFAULTS);
+  cfg.scales.y.title = { display: true, text: 'Loss', color: '#8b949e', font: { size: 10 } };
+  cfg.scales.x.title = { display: true, text: 'Step', color: '#8b949e', font: { size: 10 } };
+
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, 180);
+  gradient.addColorStop(0, 'rgba(63,185,80,0.25)');
+  gradient.addColorStop(1, 'rgba(63,185,80,0.0)');
+
+  state.charts[canvasId] = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        borderColor: '#3fb950',
+        backgroundColor: gradient,
+        borderWidth: 1.5,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        tension: 0.2,
+        fill: true,
+      }],
+    },
+    options: cfg,
+  });
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function fmtNum(n) {
+  if (n === null || n === undefined) return '—';
+  return Number(n).toLocaleString();
+}
+function fmtParams(n) {
+  const v = parseInt(n);
+  if (isNaN(v)) return n;
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+  return v.toString();
+}
+function fmtBytes(n) {
+  if (!n) return '—';
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + ' MB';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + ' KB';
+  return n + ' B';
+}
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>
