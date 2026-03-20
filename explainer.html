@@ -1535,14 +1535,6 @@ val_bpb         = bits_per_token * tokens_per_byte  # units telescope: bits/byte
   }
 </style>
 
-<!-- MathJax configuration -->
-<script>
-  window.MathJax = window.MathJax || {
-    tex: { inlineMath: [['\\(','\\)'], ['$','$']], displayMath: [['\\[','\\]'], ['$$','$$']] },
-    svg: { fontCache: 'global' }
-  };
-</script>
-<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
 
 <h2>Model Architecture Deep-Dive</h2>
 
@@ -2707,18 +2699,6 @@ x_dec = x + skip_weights[i] * skips.pop()
   #muon .tag-purple { background: rgba(188,140,255,0.15); color: #bc8cff; }
 </style>
 
-<!-- ═══════════════════════════ MATHJAX CONFIG ═══════════════════════════ -->
-<script>
-  window.MathJax = window.MathJax || {
-    tex: {
-      inlineMath: [['\\(', '\\)']],
-      displayMath: [['\\[', '\\]']],
-      tags: 'ams'
-    },
-    options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
-  };
-</script>
-<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
 
 <!-- ═══════════════════════════ HEADER ═══════════════════════════════════ -->
 <h2>The Muon Optimizer</h2>
@@ -3858,13 +3838,6 @@ g = g.add(buf, alpha=momentum) <span class="cmt"># ĝ  ← g_t + β v_t  (Nester
   }
 </style>
 
-<!-- MathJax config -->
-<script>
-  window.MathJax = window.MathJax || {
-    tex: { inlineMath: [["\\(","\\)"], ["$","$"]], displayMath: [["\\[","\\]"], ["$$","$$"]] },
-    svg: { fontCache: "global" }
-  };
-</script>
 
 <h2>Training Dynamics</h2>
 <p class="section-intro">
