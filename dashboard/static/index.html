@@ -372,8 +372,11 @@ function connectSSE() {
 
   es.addEventListener('new_run', e => {
     const r = JSON.parse(e.data);
-    // Fetch full data for the new run
-    fetch(`/api/run/${r.id}`).then(r => r.json()).then(data => {
+    // Immediately register name/track so sidebar shows it right away
+    mergeRun(r);
+    renderSidebar();
+    // Then fetch full data
+    fetch(`/api/run/${r.id}`).then(res => res.json()).then(data => {
       mergeRun(data);
       renderSidebar();
     });
@@ -439,7 +442,14 @@ function renderSidebar() {
     label.textContent = track.replace('track_', '').replace(/_/g, ' ');
     el.appendChild(label);
 
-    runs.sort((a, b) => (b.last_step || 0) - (a.last_step || 0));
+    runs.sort((a, b) => {
+      // Running runs always float to top
+      const aRunning = a.status === 'running' ? 1 : 0;
+      const bRunning = b.status === 'running' ? 1 : 0;
+      if (bRunning !== aRunning) return bRunning - aRunning;
+      // Then by file mtime descending (most recently modified first)
+      return (b.mtime || 0) - (a.mtime || 0);
+    });
     for (const r of runs) {
       el.appendChild(makeRunItem(r));
     }
@@ -496,18 +506,14 @@ function updateMainPanel(id) {
   document.getElementById('empty').style.display = 'none';
   const main = document.getElementById('main');
 
-  // Check if we already built the panel for this id
-  let panel = document.getElementById(`panel-${CSS.escape(id)}`);
+  // Hide all panels, show (or create) the target one
+  main.querySelectorAll('.run-panel').forEach(p => p.style.display = 'none');
+
+  let panel = document.getElementById(`panel-${id}`);
   if (!panel) {
     panel = buildPanel(id);
-    // Remove old panels
-    main.querySelectorAll('.run-panel').forEach(p => p.remove());
     main.appendChild(panel);
   } else {
-    // Remove other panels
-    main.querySelectorAll('.run-panel').forEach(p => {
-      if (p !== panel) p.remove();
-    });
     panel.style.display = '';
   }
 

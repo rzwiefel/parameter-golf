@@ -41,6 +41,8 @@ COMPUTE_DTYPE = mx.bfloat16
 # - vocab size 1024, sequence length 1024, tied embeddings
 # - 524,288 train tokens per step for 20,000 iterations with a ~10 minute cap
 class Hyperparameters:
+    local_smoke: bool = bool(int(os.environ.get("LOCAL_SMOKE", "0")))
+
     # Data / tokenizer.
     data_path: str = os.environ.get("DATA_PATH", "./data/datasets/fineweb10B_sp1024")
     tokenizer_path: str = os.environ.get("TOKENIZER_PATH", "./data/tokenizers/fineweb_1024_bpe.model")
@@ -48,34 +50,60 @@ class Hyperparameters:
     seed: int = int(os.environ.get("SEED", 1337))
 
     # Training loop. These defaults now mirror train_gpt.py on a single process.
-    iterations: int = int(os.environ.get("ITERATIONS", 20_000))
-    val_loss_every: int = int(os.environ.get("VAL_LOSS_EVERY", 0))
+    iterations: int = int(os.environ.get("ITERATIONS", 200 if local_smoke else 20_000))
+    val_loss_every: int = int(os.environ.get("VAL_LOSS_EVERY", 1 if local_smoke else 0))
     # Validation always uses the full fineweb_val split.
-    val_batch_size: int = int(os.environ.get("VAL_BATCH_SIZE", 524_288))
+    val_batch_size: int = int(os.environ.get("VAL_BATCH_SIZE", 2048 if local_smoke else 524_288))
     train_log_every: int = int(os.environ.get("TRAIN_LOG_EVERY", 200))
-    train_batch_tokens: int = int(os.environ.get("TRAIN_BATCH_TOKENS", 524_288))
-    grad_accum_steps: int = int(os.environ.get("GRAD_ACCUM_STEPS", 8))
+    train_batch_tokens: int = int(os.environ.get("TRAIN_BATCH_TOKENS", 2048 if local_smoke else 524_288))
+    grad_accum_steps: int = int(os.environ.get("GRAD_ACCUM_STEPS", 1 if local_smoke else 8))
     train_seq_len: int = int(os.environ.get("TRAIN_SEQ_LEN", os.environ.get("TRAIN_MAX_SEQ_LEN", 1024)))
+    eval_stride: int = int(
+        os.environ.get(
+            "EVAL_STRIDE",
+            os.environ.get("TRAIN_SEQ_LEN", os.environ.get("TRAIN_MAX_SEQ_LEN", 1024)),
+        )
+    )
     # Chunk each logical MLX microbatch into smaller sub-batches to reduce peak
     # memory pressure without changing the effective optimizer batch.
-    mlx_max_microbatch_tokens: int = int(os.environ.get("MLX_MAX_MICROBATCH_TOKENS", 8_192))
-    warmup_steps: int = int(os.environ.get("WARMUP_STEPS", 20))
+    mlx_max_microbatch_tokens: int = int(os.environ.get("MLX_MAX_MICROBATCH_TOKENS", 2_048 if local_smoke else 8_192))
+    warmup_steps: int = int(os.environ.get("WARMUP_STEPS", 0 if local_smoke else 20))
     warmdown_iters: int = int(os.environ.get("WARMDOWN_ITERS", 1200))
-    max_wallclock_seconds: float = float(os.environ.get("MAX_WALLCLOCK_SECONDS", 600.0))
+    lr_schedule: str = os.environ.get("LR_SCHEDULE", "warmdown").strip().lower()
+    max_wallclock_seconds: float = float(os.environ.get("MAX_WALLCLOCK_SECONDS", 300.0 if local_smoke else 600.0))
 
     # Model (defaults match the current baseline setup).
     vocab_size: int = int(os.environ.get("VOCAB_SIZE", 1024))
-    num_layers: int = int(os.environ.get("NUM_LAYERS", 9))
-    model_dim: int = int(os.environ.get("MODEL_DIM", 512))
-    num_heads: int = int(os.environ.get("NUM_HEADS", 8))
-    num_kv_heads: int = int(os.environ.get("NUM_KV_HEADS", 4))
+    num_layers: int = int(os.environ.get("NUM_LAYERS", 4 if local_smoke else 9))
+    model_dim: int = int(os.environ.get("MODEL_DIM", 256 if local_smoke else 512))
+    num_heads: int = int(os.environ.get("NUM_HEADS", 8 if local_smoke else 8))
+    num_kv_heads: int = int(os.environ.get("NUM_KV_HEADS", 4 if local_smoke else 4))
+    unique_blocks: int = int(os.environ.get("UNIQUE_BLOCKS", 0))
     mlp_mult: int = int(os.environ.get("MLP_MULT", 2))
+    mlp_kind: str = os.environ.get("MLP_KIND", "relu2").strip().lower()
+    mlp_hidden_dim: int = int(os.environ.get("MLP_HIDDEN_DIM", 0))
+    mirror_block_tying: bool = bool(int(os.environ.get("MIRROR_BLOCK_TYING", "0")))
     tie_embeddings: bool = bool(int(os.environ.get("TIE_EMBEDDINGS", "1")))
     tied_embed_init_std: float = float(os.environ.get("TIED_EMBED_INIT_STD", 0.005))
     logit_chunk_tokens: int = int(os.environ.get("LOGIT_CHUNK_TOKENS", 0))
     logit_softcap: float = float(os.environ.get("LOGIT_SOFTCAP", 30.0))
     rope_base: float = float(os.environ.get("ROPE_BASE", 10000.0))
     qk_gain_init: float = float(os.environ.get("QK_GAIN_INIT", 1.5))
+    qk_gain_init_start: float = float(os.environ.get("QK_GAIN_INIT_START", os.environ.get("QK_GAIN_INIT", 1.5)))
+    qk_gain_init_end: float = float(os.environ.get("QK_GAIN_INIT_END", os.environ.get("QK_GAIN_INIT", 1.5)))
+    attn_scale_init: float = float(os.environ.get("ATTN_SCALE_INIT", 1.0))
+    mlp_scale_init: float = float(os.environ.get("MLP_SCALE_INIT", 1.0))
+    skip_weight_init: float = float(os.environ.get("SKIP_WEIGHT_INIT", 1.0))
+    resid_main_init: float = float(os.environ.get("RESID_MAIN_INIT", 1.0))
+    resid_input_init: float = float(os.environ.get("RESID_INPUT_INIT", 0.0))
+    depth_layer_scale_start: float = float(os.environ.get("DEPTH_LAYER_SCALE_START", 1.0))
+    depth_layer_scale_end: float = float(os.environ.get("DEPTH_LAYER_SCALE_END", 1.0))
+    attn_depth_scale_start: float = float(os.environ.get("ATTN_DEPTH_SCALE_START", os.environ.get("DEPTH_LAYER_SCALE_START", 1.0)))
+    attn_depth_scale_end: float = float(os.environ.get("ATTN_DEPTH_SCALE_END", os.environ.get("DEPTH_LAYER_SCALE_END", 1.0)))
+    mlp_depth_scale_start: float = float(os.environ.get("MLP_DEPTH_SCALE_START", os.environ.get("DEPTH_LAYER_SCALE_START", 1.0)))
+    mlp_depth_scale_end: float = float(os.environ.get("MLP_DEPTH_SCALE_END", os.environ.get("DEPTH_LAYER_SCALE_END", 1.0)))
+    skip_depth_scale_start: float = float(os.environ.get("SKIP_DEPTH_SCALE_START", os.environ.get("DEPTH_LAYER_SCALE_START", 1.0)))
+    skip_depth_scale_end: float = float(os.environ.get("SKIP_DEPTH_SCALE_END", os.environ.get("DEPTH_LAYER_SCALE_END", 1.0)))
 
     # Optimizer. We keep the same per-group defaults as train_gpt.py.
     beta1: float = float(os.environ.get("BETA1", 0.9))
@@ -84,11 +112,15 @@ class Hyperparameters:
     tied_embed_lr: float = float(os.environ.get("TIED_EMBED_LR", 0.05))
     matrix_lr: float = float(os.environ.get("MATRIX_LR", 0.04))
     scalar_lr: float = float(os.environ.get("SCALAR_LR", 0.04))
+    control_lr: float = float(os.environ.get("CONTROL_LR", os.environ.get("SCALAR_LR", 0.04)))
+    q_gain_lr: float = float(os.environ.get("Q_GAIN_LR", os.environ.get("CONTROL_LR", os.environ.get("SCALAR_LR", 0.04))))
     muon_momentum: float = float(os.environ.get("MUON_MOMENTUM", 0.95))
     muon_backend_steps: int = int(os.environ.get("MUON_BACKEND_STEPS", 5))
     muon_momentum_warmup_start: float = float(os.environ.get("MUON_MOMENTUM_WARMUP_START", 0.85))
     muon_momentum_warmup_steps: int = int(os.environ.get("MUON_MOMENTUM_WARMUP_STEPS", 500))
     grad_clip_norm: float = float(os.environ.get("GRAD_CLIP_NORM", 0.0))
+    if lr_schedule not in {"warmdown", "cosine"}:
+        raise ValueError(f"Unsupported LR_SCHEDULE={lr_schedule}")
 
     out_dir: str = os.environ.get("OUT_DIR", "logs")
 
@@ -104,16 +136,34 @@ class Hyperparameters:
     def microbatch_tokens(self) -> int:
         return self.train_batch_tokens // self.grad_accum_steps
 
-    def lr_mul(self, step: int, elapsed_ms: float) -> float:
+    def lr_decay_progress(self, step: int, elapsed_ms: float) -> float:
         if self.warmdown_iters <= 0:
-            return 1.0
+            return 0.0
         if self.max_wallclock_seconds <= 0:
             warmdown_start = max(self.iterations - self.warmdown_iters, 0)
-            return max((self.iterations - step) / max(self.warmdown_iters, 1), 0.0) if warmdown_start <= step < self.iterations else 1.0
+            if step < warmdown_start or step >= self.iterations:
+                return 0.0
+            return min(max((step - warmdown_start) / max(self.warmdown_iters, 1), 0.0), 1.0)
         step_ms = elapsed_ms / max(step, 1)
         warmdown_ms = self.warmdown_iters * step_ms
         remaining_ms = max(1000.0 * self.max_wallclock_seconds - elapsed_ms, 0.0)
-        return remaining_ms / max(warmdown_ms, 1e-9) if remaining_ms <= warmdown_ms else 1.0
+        if remaining_ms > warmdown_ms:
+            return 0.0
+        return min(max(1.0 - remaining_ms / max(warmdown_ms, 1e-9), 0.0), 1.0)
+
+    def lr_mul(self, step: int, elapsed_ms: float) -> float:
+        progress = self.lr_decay_progress(step, elapsed_ms)
+        if progress <= 0.0:
+            return 1.0
+        if self.lr_schedule == "warmdown":
+            return 1.0 - progress
+        if self.lr_schedule == "cosine":
+            return 0.5 * (1.0 + math.cos(math.pi * progress))
+        raise ValueError(f"Unsupported LR_SCHEDULE={self.lr_schedule}")
+
+    @property
+    def smoke_val_seqs(self) -> int:
+        return int(os.environ.get("LOCAL_SMOKE_VAL_SEQS", "16"))
 
 
 CONTROL_TENSOR_NAME_PATTERNS = tuple(
@@ -129,6 +179,14 @@ INT8_KEEP_FLOAT_FP32_NAME_PATTERNS = tuple(
     for pattern in os.environ.get(
         "INT8_KEEP_FLOAT_FP32_NAME_PATTERNS",
         ",".join(CONTROL_TENSOR_NAME_PATTERNS),
+    ).split(",")
+    if pattern
+)
+INT8_KEEP_FLOAT_NAME_PATTERNS = tuple(
+    pattern
+    for pattern in os.environ.get(
+        "INT8_KEEP_FLOAT_NAME_PATTERNS",
+        "",
     ).split(",")
     if pattern
 )
@@ -159,6 +217,65 @@ def accumulate_flat_grads(
     for k, g in flat.items():
         accum[k] = accum[k] + g * scale
     return accum
+
+
+def round_to_multiple(value: float, multiple: int) -> int:
+    return max(multiple, int(round(value / multiple)) * multiple)
+
+
+def build_block_sharing_layout(num_layers: int, mirror_block_tying: bool) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+    num_encoder_layers = num_layers // 2
+    num_decoder_layers = num_layers - num_encoder_layers
+    if not mirror_block_tying:
+        return (
+            tuple(range(num_layers)),
+            tuple(range(num_encoder_layers)),
+            tuple(range(num_encoder_layers, num_layers)),
+        )
+
+    # Mirror mode keeps a unique parameter set for the encoder half and mirrors it across the
+    # decoder half. With odd depth, the decoder gets one extra unshared block at the front.
+    num_extra_decoder_layers = num_decoder_layers - num_encoder_layers
+    encoder_indices = tuple(range(num_encoder_layers))
+    decoder_indices = tuple(range(num_encoder_layers, num_encoder_layers + num_extra_decoder_layers)) + tuple(
+        reversed(range(num_encoder_layers))
+    )
+    physical_block_count = num_encoder_layers + num_extra_decoder_layers
+    return tuple(range(physical_block_count)), encoder_indices, decoder_indices
+
+
+def resolve_unique_blocks(num_layers: int, unique_blocks: int) -> int:
+    if unique_blocks <= 0:
+        return num_layers
+    if unique_blocks > num_layers:
+        raise ValueError(f"UNIQUE_BLOCKS must be <= NUM_LAYERS, got {unique_blocks} > {num_layers}")
+    return unique_blocks
+
+
+def resolve_depth_layer_scale(layer_idx: int, num_layers: int, start: float, end: float) -> float:
+    if num_layers <= 1:
+        return start
+    frac = layer_idx / float(num_layers - 1)
+    return (1.0 - frac) * start + frac * end
+
+
+def resolve_unique_block_scales(
+    num_layers: int,
+    unique_blocks: int,
+    start: float,
+    end: float,
+) -> list[float]:
+    resolved_unique_blocks = resolve_unique_blocks(num_layers, unique_blocks)
+    block_scales: list[float] = []
+    for block_idx in range(resolved_unique_blocks):
+        logical_positions = list(range(block_idx, num_layers, resolved_unique_blocks))
+        if not logical_positions:
+            logical_positions = [min(block_idx, num_layers - 1)]
+        block_scales.append(
+            sum(resolve_depth_layer_scale(layer_idx, num_layers, start, end) for layer_idx in logical_positions)
+            / float(len(logical_positions))
+        )
+    return block_scales
 
 
 # ==============================================================================
@@ -334,37 +451,93 @@ class CausalSelfAttention(nn.Module):
         return self.proj(y)
 
 
-class MLP(nn.Module):
-    # Baseline MLP uses relu^2 instead of GELU/SiLU. It is cheap and works well in this setup.
-    def __init__(self, dim: int, mlp_mult: int):
+class ReLU2MLP(nn.Module):
+    def __init__(self, dim: int, hidden_dim: int):
         super().__init__()
-        hidden = dim * mlp_mult
-        self.fc = CastedLinear(dim, hidden)
-        self.proj = CastedLinear(hidden, dim)
+        self.fc = CastedLinear(dim, hidden_dim)
+        self.proj = CastedLinear(hidden_dim, dim)
 
     def __call__(self, x: mx.array) -> mx.array:
         x = nn.relu(self.fc(x))
         return self.proj(x * x)
 
 
+class SwiGLUMLP(nn.Module):
+    def __init__(self, dim: int, hidden_dim: int):
+        super().__init__()
+        self.fc = CastedLinear(dim, hidden_dim)
+        self.gate = CastedLinear(dim, hidden_dim)
+        self.proj = CastedLinear(hidden_dim, dim)
+
+    def __call__(self, x: mx.array) -> mx.array:
+        gate = self.gate(x)
+        gate = gate / (1.0 + mx.exp(-gate))
+        return self.proj(self.fc(x) * gate)
+
+
+class GEGLUMLP(nn.Module):
+    def __init__(self, dim: int, hidden_dim: int):
+        super().__init__()
+        self.fc = CastedLinear(dim, hidden_dim)
+        self.gate = CastedLinear(dim, hidden_dim)
+        self.proj = CastedLinear(hidden_dim, dim)
+
+    def __call__(self, x: mx.array) -> mx.array:
+        gate = self.gate(x)
+        gate = 0.5 * gate * (
+            1.0
+            + mx.tanh(
+                math.sqrt(2.0 / math.pi) * (gate + 0.044715 * gate * gate * gate)
+            )
+        )
+        return self.proj(self.fc(x) * gate)
+
+
+def build_mlp(dim: int, mlp_kind: str, hidden_dim: int) -> nn.Module:
+    if hidden_dim <= 0:
+        raise ValueError(f"hidden_dim must be positive, got {hidden_dim}")
+    if mlp_kind == "relu2":
+        return ReLU2MLP(dim, hidden_dim)
+    if mlp_kind == "swiglu":
+        return SwiGLUMLP(dim, hidden_dim)
+    if mlp_kind == "geglu":
+        return GEGLUMLP(dim, hidden_dim)
+    raise ValueError(f"Unsupported MLP_KIND={mlp_kind}")
+
+
 class Block(nn.Module):
     def __init__(
         self,
+        attn_depth_scale: float,
+        mlp_depth_scale: float,
         dim: int,
         num_heads: int,
         num_kv_heads: int,
         mlp_mult: int,
+        mlp_kind: str,
+        mlp_hidden_dim: int,
         rope_base: float,
         qk_gain_init: float,
+        attn_scale_init: float,
+        mlp_scale_init: float,
+        resid_main_init: float,
+        resid_input_init: float,
     ):
         super().__init__()
         self.attn_norm = RMSNormNoWeight()
         self.mlp_norm = RMSNormNoWeight()
         self.attn = CausalSelfAttention(dim, num_heads, num_kv_heads, rope_base, qk_gain_init)
-        self.mlp = MLP(dim, mlp_mult)
-        self.attn_scale = mx.ones((dim,), dtype=mx.float32)
-        self.mlp_scale = mx.ones((dim,), dtype=mx.float32)
-        self.resid_mix = mx.array(np.stack((np.ones((dim,), dtype=np.float32), np.zeros((dim,), dtype=np.float32))))
+        self.mlp = build_mlp(dim, mlp_kind, mlp_hidden_dim)
+        self.attn_scale = mx.ones((dim,), dtype=mx.float32) * (attn_scale_init * attn_depth_scale)
+        self.mlp_scale = mx.ones((dim,), dtype=mx.float32) * (mlp_scale_init * mlp_depth_scale)
+        self.resid_mix = mx.array(
+            np.stack(
+                (
+                    np.full((dim,), resid_main_init, dtype=np.float32),
+                    np.full((dim,), resid_input_init, dtype=np.float32),
+                )
+            )
+        )
 
     def __call__(self, x: mx.array, x0: mx.array) -> mx.array:
         mix = self.resid_mix.astype(x.dtype)
@@ -375,28 +548,99 @@ class Block(nn.Module):
         return x
 
 
+def resolve_mlp_hidden_dim(dim: int, mlp_mult: int, mlp_kind: str, explicit_hidden_dim: int) -> int:
+    if explicit_hidden_dim > 0:
+        return explicit_hidden_dim
+    relu2_hidden_dim = dim * mlp_mult
+    if mlp_kind == "relu2":
+        return relu2_hidden_dim
+    if mlp_kind in {"swiglu", "geglu"}:
+        # SwiGLU/GEGLU use three matrices instead of two, so scale the hidden width down to
+        # keep parameters/compute close to the baseline relu^2 MLP.
+        return round_to_multiple((2.0 * relu2_hidden_dim) / 3.0, 32)
+    raise ValueError(f"Unsupported MLP_KIND={mlp_kind}")
+
+
 class GPT(nn.Module):
     # - token embedding + RMSNorm
     # - encoder half accumulates skip tensors
     # - decoder half consumes reversed skips with learned skip_weights
+    # - optional block sharing lets logical depth exceed unique parameter depth
     # - tied embeddings for the LM head (the baseline default setup)
     def __init__(self, vocab_size: int, num_layers: int, dim: int, num_heads: int, num_kv_heads: int, mlp_mult: int,
-                 logit_chunk_tokens: int, logit_softcap: float, rope_base: float, tied_embed_init_std: float,
-                 qk_gain_init: float):
+                 unique_blocks: int, mlp_kind: str, mlp_hidden_dim: int, logit_chunk_tokens: int,
+                 logit_softcap: float, rope_base: float, tied_embed_init_std: float, qk_gain_init: float,
+                 qk_gain_init_start: float, qk_gain_init_end: float,
+                 attn_scale_init: float, mlp_scale_init: float, skip_weight_init: float, resid_main_init: float,
+                 resid_input_init: float, depth_layer_scale_start: float, depth_layer_scale_end: float,
+                 attn_depth_scale_start: float, attn_depth_scale_end: float,
+                 mlp_depth_scale_start: float, mlp_depth_scale_end: float,
+                 skip_depth_scale_start: float, skip_depth_scale_end: float):
         super().__init__()
         if logit_softcap <= 0.0:
             raise ValueError(f"logit_softcap must be positive, got {logit_softcap}")
         self.logit_chunk_tokens = logit_chunk_tokens
         self.logit_softcap = logit_softcap
+        resolved_mlp_hidden_dim = resolve_mlp_hidden_dim(dim, mlp_mult, mlp_kind, mlp_hidden_dim)
+        self.unique_blocks = resolve_unique_blocks(num_layers, unique_blocks)
+        attn_block_scales = resolve_unique_block_scales(
+            num_layers,
+            self.unique_blocks,
+            attn_depth_scale_start,
+            attn_depth_scale_end,
+        )
+        mlp_block_scales = resolve_unique_block_scales(
+            num_layers,
+            self.unique_blocks,
+            mlp_depth_scale_start,
+            mlp_depth_scale_end,
+        )
+        qk_gain_inits = resolve_unique_block_scales(
+            num_layers,
+            self.unique_blocks,
+            qk_gain_init_start,
+            qk_gain_init_end,
+        )
 
         self.tok_emb = nn.Embedding(vocab_size, dim)
         self.num_encoder_layers = num_layers // 2
         self.num_decoder_layers = num_layers - self.num_encoder_layers
         self.num_skip_weights = min(self.num_encoder_layers, self.num_decoder_layers)
-        self.skip_weights = mx.ones((self.num_skip_weights, dim), dtype=mx.float32)
+        skip_scales = [
+            resolve_depth_layer_scale(self.num_encoder_layers + i, num_layers, skip_depth_scale_start, skip_depth_scale_end)
+            for i in range(self.num_skip_weights)
+        ]
+        self.skip_weights = (
+            mx.array(
+                np.stack(
+                    [
+                        np.full((dim,), skip_weight_init * scale, dtype=np.float32)
+                        for scale in skip_scales
+                    ]
+                ),
+                dtype=mx.float32,
+            )
+            if self.num_skip_weights > 0
+            else mx.zeros((0, dim), dtype=mx.float32)
+        )
         self.blocks = [
-            Block(dim, num_heads, num_kv_heads, mlp_mult, rope_base, qk_gain_init)
-            for i in range(num_layers)
+            Block(
+                attn_block_scales[i],
+                mlp_block_scales[i],
+                dim,
+                num_heads,
+                num_kv_heads,
+                mlp_mult,
+                mlp_kind,
+                resolved_mlp_hidden_dim,
+                rope_base,
+                qk_gain_inits[i],
+                attn_scale_init,
+                mlp_scale_init,
+                resid_main_init,
+                resid_input_init,
+            )
+            for i in range(self.unique_blocks)
         ]
         self.final_norm = RMSNormNoWeight()
 
@@ -416,16 +660,25 @@ class GPT(nn.Module):
         x0 = x
         skips: list[mx.array] = []
 
-        for i in range(self.num_encoder_layers):
-            x = self.blocks[i](x, x0)
-            skips.append(x)
-        for i in range(self.num_decoder_layers):
-            # Odd layer counts have one more decoder block than encoder block. The baseline only
-            # applies a skip connection when one exists, then runs the remaining decoder block(s)
-            # without an added skip.
-            if skips:
-                x = x + self.skip_weights[i].astype(x.dtype)[None, None, :] * skips.pop()
-            x = self.blocks[self.num_encoder_layers + i](x, x0)
+        if self.unique_blocks == len(self.blocks):
+            for i in range(self.num_encoder_layers):
+                x = self.blocks[i](x, x0)
+                skips.append(x)
+            for i in range(self.num_decoder_layers):
+                # Odd layer counts have one more decoder block than encoder block. The baseline only
+                # applies a skip connection when one exists, then runs the remaining decoder block(s)
+                # without an added skip.
+                if skips:
+                    x = x + self.skip_weights[i].astype(x.dtype)[None, None, :] * skips.pop()
+                x = self.blocks[self.num_encoder_layers + i](x, x0)
+        else:
+            for i in range(self.num_encoder_layers):
+                x = self.blocks[i % self.unique_blocks](x, x0)
+                skips.append(x)
+            for i in range(self.num_decoder_layers):
+                if skips:
+                    x = x + self.skip_weights[i].astype(x.dtype)[None, None, :] * skips.pop()
+                x = self.blocks[(self.num_encoder_layers + i) % self.unique_blocks](x, x0)
         return self.final_norm(x)
 
     def loss(self, input_ids: mx.array, target_ids: mx.array) -> mx.array:
@@ -446,6 +699,23 @@ class GPT(nn.Module):
             logits = self.softcap(logits_proj)
             loss_sum = loss_sum + nn.losses.cross_entropy(logits.astype(mx.float32), y[s:e], reduction="sum")
         return loss_sum / float(n)
+
+    def token_losses(self, input_ids: mx.array, target_ids: mx.array) -> mx.array:
+        x = self(input_ids).reshape(-1, self.tok_emb.weight.shape[1])
+        y = target_ids.reshape(-1)
+        if self.logit_chunk_tokens <= 0 or x.shape[0] <= self.logit_chunk_tokens:
+            logits_proj = x @ self.tok_emb.weight.astype(x.dtype).T
+            logits = self.softcap(logits_proj)
+            return nn.losses.cross_entropy(logits.astype(mx.float32), y, reduction="none").reshape(target_ids.shape)
+
+        loss_chunks: list[mx.array] = []
+        n = int(x.shape[0])
+        for s in range(0, n, self.logit_chunk_tokens):
+            e = min(s + self.logit_chunk_tokens, n)
+            logits_proj = x[s:e] @ self.tok_emb.weight.astype(x.dtype).T
+            logits = self.softcap(logits_proj)
+            loss_chunks.append(nn.losses.cross_entropy(logits.astype(mx.float32), y[s:e], reduction="none"))
+        return mx.concatenate(loss_chunks, axis=0).reshape(target_ids.shape)
 
 # ==============================================================================
 # OPTIMIZERS (MUON + ADAM SPLIT)
@@ -481,7 +751,9 @@ class Muon:
 class SplitOptimizers:
     # - embeddings: Adam with the tied-embedding LR
     # - block matrices (2D): Muon
-    # - block scalars + skip weights: Adam
+    # - q_gain tensors: Adam with their own LR
+    # - block control tensors / skip weights: Adam
+    # - remaining scalar params: Adam
     # This preserves the high-level optimization behavior even though MLX internals differ.
     def __init__(self, model: GPT, args: Hyperparameters):
         self.args = args
@@ -492,11 +764,20 @@ class SplitOptimizers:
             for k, p in params.items()
             if k.startswith("blocks.") and p.ndim == 2 and not any(pattern in k for pattern in CONTROL_TENSOR_NAME_PATTERNS)
         ]
-        self.scalar_keys = [
+        self.control_keys = [
             k
             for k, p in params.items()
-            if k == "skip_weights" or (k.startswith("blocks.") and (p.ndim < 2 or any(pattern in k for pattern in CONTROL_TENSOR_NAME_PATTERNS)))
+            if k == "skip_weights"
+            or (k.startswith("blocks.") and any(pattern in k for pattern in CONTROL_TENSOR_NAME_PATTERNS) and "q_gain" not in k)
         ]
+        self.q_gain_keys = [k for k in params if "q_gain" in k]
+        self.scalar_keys = [
+            k for k, p in params.items() if p.ndim < 2 and k not in self.control_keys and k not in self.q_gain_keys
+        ]
+        self.use_split_scalar_groups = not (
+            math.isclose(args.control_lr, args.scalar_lr)
+            and math.isclose(args.q_gain_lr, args.scalar_lr)
+        )
 
         self.muon = Muon(self.matrix_keys, params, args)
         self.adam_embed = optim.Adam(
@@ -510,6 +791,26 @@ class SplitOptimizers:
             betas=[args.beta1, args.beta2],
             eps=args.adam_eps,
             bias_correction=True,
+        )
+        self.adam_control = (
+            optim.Adam(
+                learning_rate=args.control_lr,
+                betas=[args.beta1, args.beta2],
+                eps=args.adam_eps,
+                bias_correction=True,
+            )
+            if self.use_split_scalar_groups and self.control_keys
+            else None
+        )
+        self.adam_q_gain = (
+            optim.Adam(
+                learning_rate=args.q_gain_lr,
+                betas=[args.beta1, args.beta2],
+                eps=args.adam_eps,
+                bias_correction=True,
+            )
+            if self.use_split_scalar_groups and self.q_gain_keys
+            else None
         )
 
     def step(self, model: GPT, grads_tree: dict, step: int, lr_mul: float) -> None:
@@ -527,9 +828,25 @@ class SplitOptimizers:
             )
         )
 
+        if self.adam_control is not None:
+            self.adam_control.learning_rate = self.args.control_lr * lr_mul
+            control_grads = {k: grads[k] for k in self.control_keys}
+            control_params = {k: params[k] for k in self.control_keys}
+            updated.update(self.adam_control.apply_gradients(control_grads, control_params))
+
+        if self.adam_q_gain is not None:
+            self.adam_q_gain.learning_rate = self.args.q_gain_lr * lr_mul
+            q_gain_grads = {k: grads[k] for k in self.q_gain_keys}
+            q_gain_params = {k: params[k] for k in self.q_gain_keys}
+            updated.update(self.adam_q_gain.apply_gradients(q_gain_grads, q_gain_params))
+
         self.adam_scalar.learning_rate = self.args.scalar_lr * lr_mul
-        scalar_grads = {k: grads[k] for k in self.scalar_keys}
-        scalar_params = {k: params[k] for k in self.scalar_keys}
+        if self.use_split_scalar_groups:
+            scalar_keys = self.scalar_keys
+        else:
+            scalar_keys = self.control_keys + self.q_gain_keys + self.scalar_keys
+        scalar_grads = {k: grads[k] for k in scalar_keys}
+        scalar_params = {k: params[k] for k in scalar_keys}
         updated.update(self.adam_scalar.apply_gradients(scalar_grads, scalar_params))
 
         model.update(tree_unflatten(list(updated.items())))
@@ -605,6 +922,14 @@ def quantize_state_dict_int8(flat_state: dict[str, mx.array]) -> tuple[dict[str,
             stats["num_nonfloat_tensors"] += 1
             passthrough[name] = np.ascontiguousarray(np.array(arr))
             stats["int8_payload_bytes"] += int(passthrough[name].nbytes)
+            continue
+
+        # On roomy artifact budgets, selectively keeping fragile tensors in float16 can
+        # beat int8 roundtrip loss by more than the extra bytes cost.
+        if any(pattern in name for pattern in INT8_KEEP_FLOAT_NAME_PATTERNS):
+            kept = keep_float_array(name, arr, passthrough_orig_dtypes)
+            passthrough[name] = kept
+            stats["int8_payload_bytes"] += int(kept.nbytes)
             continue
 
         # Small float tensors are cheap enough to keep directly. We still downcast
@@ -755,6 +1080,7 @@ def loss_and_grad_chunked(
 def eval_val(
     args: Hyperparameters,
     compiled_loss,
+    token_losses_fn,
     val_tokens: np.ndarray,
     base_bytes_lut: np.ndarray,
     has_leading_space_lut: np.ndarray,
@@ -770,6 +1096,45 @@ def eval_val(
             f"got VAL_BATCH_SIZE={args.val_batch_size}, GRAD_ACCUM_STEPS={args.grad_accum_steps}, "
             f"TRAIN_SEQ_LEN={args.train_seq_len}"
         )
+    eval_stride = max(args.eval_stride, 1)
+    if eval_stride >= args.train_seq_len:
+        eval_stride = args.train_seq_len
+
+    if eval_stride < args.train_seq_len:
+        total_target_tokens = val_tokens.size - 1
+        total_loss_sum = mx.array(0.0, dtype=mx.float32)
+        total_tokens = 0.0
+        total_bytes = 0.0
+        prev_end = 0
+        for end in range(eval_stride, total_target_tokens + eval_stride, eval_stride):
+            end = min(end, total_target_tokens)
+            if end <= prev_end:
+                continue
+            begin = max(end - args.train_seq_len, 0)
+            trg_len = end - prev_end
+            chunk = val_tokens[begin : end + 1]
+            x_np = chunk[:-1].reshape(1, -1)
+            y_np = chunk[1:].reshape(1, -1)
+            x = mx.array(x_np, dtype=mx.int32)
+            y = mx.array(y_np, dtype=mx.int32)
+            token_losses = token_losses_fn(x, y).astype(mx.float32)
+            total_loss_sum = total_loss_sum + mx.sum(token_losses[:, -trg_len:])
+            prev_ids = x_np.reshape(-1)[-trg_len:]
+            tgt_ids = y_np.reshape(-1)[-trg_len:]
+            bytes_np = base_bytes_lut[tgt_ids].astype(np.int16, copy=True)
+            bytes_np += (
+                has_leading_space_lut[tgt_ids] & ~is_boundary_token_lut[prev_ids]
+            ).astype(np.int16, copy=False)
+            total_tokens += float(trg_len)
+            total_bytes += float(bytes_np.astype(np.float64).sum())
+            prev_end = end
+        total_loss = total_loss_sum / total_tokens
+        mx.eval(total_loss)
+        val_loss = float(total_loss.item())
+        bits_per_token = val_loss / math.log(2.0)
+        val_bpb = bits_per_token * (total_tokens / total_bytes)
+        return val_loss, val_bpb
+
     val_batch_seqs = val_batch_tokens // args.train_seq_len
     total_seqs = (val_tokens.size - 1) // args.train_seq_len
     total_loss = mx.array(0.0, dtype=mx.float32)
@@ -858,6 +1223,10 @@ def main() -> None:
         args.tokenizer_path,
     )
     val_tokens = load_validation_tokens(args.val_files, args.train_seq_len)
+    if args.local_smoke:
+        # Full validation is too large for the MacBook Air smoke path; keep a small,
+        # deterministic prefix so we can validate the training loop and report a local score.
+        val_tokens = val_tokens[: args.smoke_val_seqs * args.train_seq_len + 1]
 
     base_bytes_lut, has_leading_space_lut, is_boundary_token_lut = build_sentencepiece_luts(
         sp, args.vocab_size
@@ -880,11 +1249,29 @@ def main() -> None:
         num_heads=args.num_heads,
         num_kv_heads=args.num_kv_heads,
         mlp_mult=args.mlp_mult,
+        unique_blocks=args.unique_blocks,
+        mlp_kind=args.mlp_kind,
+        mlp_hidden_dim=args.mlp_hidden_dim,
         logit_chunk_tokens=args.logit_chunk_tokens,
         logit_softcap=args.logit_softcap,
         rope_base=args.rope_base,
         tied_embed_init_std=args.tied_embed_init_std,
         qk_gain_init=args.qk_gain_init,
+        qk_gain_init_start=args.qk_gain_init_start,
+        qk_gain_init_end=args.qk_gain_init_end,
+        attn_scale_init=args.attn_scale_init,
+        mlp_scale_init=args.mlp_scale_init,
+        skip_weight_init=args.skip_weight_init,
+        resid_main_init=args.resid_main_init,
+        resid_input_init=args.resid_input_init,
+        depth_layer_scale_start=args.depth_layer_scale_start,
+        depth_layer_scale_end=args.depth_layer_scale_end,
+        attn_depth_scale_start=args.attn_depth_scale_start,
+        attn_depth_scale_end=args.attn_depth_scale_end,
+        mlp_depth_scale_start=args.mlp_depth_scale_start,
+        mlp_depth_scale_end=args.mlp_depth_scale_end,
+        skip_depth_scale_start=args.skip_depth_scale_start,
+        skip_depth_scale_end=args.skip_depth_scale_end,
     )
     opt = SplitOptimizers(model, args)
 
@@ -895,12 +1282,17 @@ def main() -> None:
     # inside RoPE modules), so compiling only against trainable parameters throws "uncaptured inputs".
     # Compiling the model-bound functions and capturing the full model state fixes that while still
     # returning gradients only for trainable parameters via nn.value_and_grad(...).
-    compiled_loss = mx.compile(lambda x, y: model.loss(x, y), inputs=model.state, outputs=model.state)
-    compiled_loss_and_grad = mx.compile(
-        nn.value_and_grad(model, lambda x, y: model.loss(x, y)),
-        inputs=model.state,
-        outputs=model.state,
-    )
+    if args.local_smoke:
+        compiled_loss = lambda x, y: model.loss(x, y)
+        compiled_loss_and_grad = nn.value_and_grad(model, lambda x, y: model.loss(x, y))
+    else:
+        compiled_loss = mx.compile(lambda x, y: model.loss(x, y), inputs=model.state, outputs=model.state)
+        compiled_loss_and_grad = mx.compile(
+            nn.value_and_grad(model, lambda x, y: model.loss(x, y)),
+            inputs=model.state,
+            outputs=model.state,
+        )
+    token_losses_fn = lambda x, y: model.token_losses(x, y)
 
     # Print config once so logs are self-describing.
     n_params = sum(int(np.prod(p.shape)) for _, p in tree_flatten(model.parameters()))
@@ -924,21 +1316,41 @@ def main() -> None:
         f"dim:{args.model_dim} heads:{args.num_heads} kv_heads:{args.num_kv_heads} "
         f"seq_len:{args.train_seq_len} tie_embeddings:{args.tie_embeddings}"
     )
+    log(f"unique_blocks:{model.unique_blocks} block_reuse:{args.num_layers / model.unique_blocks:.2f}x_avg")
+    log(
+        f"mlp_kind:{args.mlp_kind} mlp_mult:{args.mlp_mult} "
+        f"mlp_hidden_dim:{resolve_mlp_hidden_dim(args.model_dim, args.mlp_mult, args.mlp_kind, args.mlp_hidden_dim)}"
+    )
     log(
         f"iterations:{args.iterations} train_batch_tokens:{args.train_batch_tokens} grad_accum_steps:{args.grad_accum_steps} "
         f"microbatch_tokens:{args.microbatch_tokens} microbatch_batch_size:{args.microbatch_tokens // args.train_seq_len} "
-        f"val_batch_size:{args.val_batch_size} "
+        f"val_batch_size:{args.val_batch_size} eval_stride:{args.eval_stride} lr_schedule:{args.lr_schedule} "
         f"warmup_steps:{args.warmup_steps} max_wallclock_seconds:{args.max_wallclock_seconds:.3f}"
     )
     log(f"mlx_max_microbatch_tokens:{args.mlx_max_microbatch_tokens}")
     log(
-        f"optimizer:muon+adam muon_matrix_params:{len(opt.matrix_keys)} scalar_params:{len(opt.scalar_keys)} "
+        f"optimizer:muon+adam muon_matrix_params:{len(opt.matrix_keys)} control_params:{len(opt.control_keys)} "
+        f"q_gain_params:{len(opt.q_gain_keys)} scalar_params:{len(opt.scalar_keys)} "
+        f"split_scalar_groups:{opt.use_split_scalar_groups} "
         f"embed_lr:{args.tied_embed_lr} "
-        f"matrix_lr:{args.matrix_lr} scalar_lr:{args.scalar_lr} "
+        f"matrix_lr:{args.matrix_lr} control_lr:{args.control_lr} q_gain_lr:{args.q_gain_lr} scalar_lr:{args.scalar_lr} "
         f"muon_momentum:{args.muon_momentum} muon_steps:{args.muon_backend_steps}"
     )
+    log(
+        f"control_init attn_scale:{args.attn_scale_init} mlp_scale:{args.mlp_scale_init} "
+        f"skip_weight:{args.skip_weight_init} resid_main:{args.resid_main_init} resid_input:{args.resid_input_init}"
+    )
+    log(
+        f"depth_layer_scale start:{args.depth_layer_scale_start} end:{args.depth_layer_scale_end}"
+    )
+    log(
+        f"init_schedules qk_gain:{args.qk_gain_init_start}->{args.qk_gain_init_end} "
+        f"attn_depth:{args.attn_depth_scale_start}->{args.attn_depth_scale_end} "
+        f"mlp_depth:{args.mlp_depth_scale_start}->{args.mlp_depth_scale_end} "
+        f"skip_depth:{args.skip_depth_scale_start}->{args.skip_depth_scale_end}"
+    )
     log(f"val_bpb:enabled tokenizer_kind=sentencepiece tokenizer_path={args.tokenizer_path}")
-    log(f"compute_dtype:{COMPUTE_DTYPE} compile:True")
+    log(f"compute_dtype:{COMPUTE_DTYPE} compile:{not args.local_smoke}")
     log(
         f"dtypes tok_emb:{model.tok_emb.weight.dtype} "
         f"linear_weight:{model.blocks[0].attn.c_q.weight.dtype} "
@@ -995,6 +1407,7 @@ def main() -> None:
             val_loss, val_bpb = eval_val(
                 args,
                 compiled_loss,
+                token_losses_fn,
                 val_tokens,
                 base_bytes_lut,
                 has_leading_space_lut,
@@ -1074,6 +1487,7 @@ def main() -> None:
     q_val_loss, q_val_bpb = eval_val(
         args,
         compiled_loss,
+        token_losses_fn,
         val_tokens,
         base_bytes_lut,
         has_leading_space_lut,

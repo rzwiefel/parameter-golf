@@ -13,6 +13,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 app = Flask(__name__, static_folder="static")
 
 RECORDS_DIR = Path(__file__).parent.parent / "records"
+LOGS_DIR = Path(__file__).parent.parent / "logs"
 POLL_INTERVAL = 0.5  # seconds between file checks
 SCAN_INTERVAL = 5.0  # seconds between new-run scans
 
@@ -144,34 +145,50 @@ def parse_log(log_path: str) -> dict:
 
 def discover_runs() -> list[dict]:
     runs = []
-    if not RECORDS_DIR.exists():
-        return runs
-    for track_dir in sorted(RECORDS_DIR.iterdir()):
-        if not track_dir.is_dir():
-            continue
-        for run_dir in sorted(track_dir.iterdir(), reverse=True):
-            if not run_dir.is_dir():
+
+    # Scan records/ directory (structured: {track}/{run}/train.log)
+    if RECORDS_DIR.exists():
+        for track_dir in sorted(RECORDS_DIR.iterdir()):
+            if not track_dir.is_dir():
                 continue
-            log_file = run_dir / "train.log"
-            if not log_file.exists():
-                continue
-            submission = {}
-            sub_file = run_dir / "submission.json"
-            if sub_file.exists():
-                try:
-                    with open(sub_file) as f:
-                        submission = json.load(f)
-                except Exception:
-                    pass
+            for run_dir in sorted(track_dir.iterdir(), reverse=True):
+                if not run_dir.is_dir():
+                    continue
+                log_file = run_dir / "train.log"
+                if not log_file.exists():
+                    continue
+                submission = {}
+                sub_file = run_dir / "submission.json"
+                if sub_file.exists():
+                    try:
+                        with open(sub_file) as f:
+                            submission = json.load(f)
+                    except Exception:
+                        pass
+                runs.append(
+                    {
+                        "id": f"{track_dir.name}/{run_dir.name}",
+                        "track": track_dir.name,
+                        "name": run_dir.name,
+                        "log_path": str(log_file),
+                        "submission": submission,
+                    }
+                )
+
+    # Scan logs/ directory (flat: *.txt files)
+    if LOGS_DIR.exists():
+        for log_file in sorted(LOGS_DIR.glob("*.txt"), key=lambda p: p.stat().st_mtime, reverse=True):
+            name = log_file.stem
             runs.append(
                 {
-                    "id": f"{track_dir.name}/{run_dir.name}",
-                    "track": track_dir.name,
-                    "name": run_dir.name,
+                    "id": f"logs/{name}",
+                    "track": "logs",
+                    "name": name,
                     "log_path": str(log_file),
-                    "submission": submission,
+                    "submission": {},
                 }
             )
+
     return runs
 
 
@@ -237,6 +254,8 @@ def _watcher_thread():
                 "run_update",
                 {
                     "id": rid,
+                    "track": entry["meta"]["track"],
+                    "name": entry["meta"]["name"],
                     "status": data["status"],
                     "last_step": data["last_step"],
                     "total_steps": data["total_steps"],
@@ -289,6 +308,7 @@ def api_runs():
                     "best_bpb": min(p["val_bpb"] for p in d["bpb_points"]) if d["bpb_points"] else None,
                     "final_val_bpb": d["final_val_bpb"],
                     "submission": r["submission"],
+                    "mtime": entry["mtime"] if entry["mtime"] != -1 else 0,
                 }
             )
     return jsonify(result)
@@ -375,5 +395,6 @@ if __name__ == "__main__":
 
     print(f"\n  Parameter Golf Dashboard")
     print(f"  Watching: {RECORDS_DIR}")
+    print(f"  Watching: {LOGS_DIR}")
     print(f"  Open http://localhost:5001\n")
     app.run(host="0.0.0.0", port=5001, debug=False, threaded=True)
