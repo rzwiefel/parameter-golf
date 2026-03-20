@@ -8,11 +8,32 @@
 <!-- MathJax -->
 <script>
 MathJax = {
-  tex: { inlineMath: [['$','$'],['\\(','\\)']], displayMath: [['$$','$$'],['\\[','\\]']], tags: 'ams' },
-  options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
+  tex: {
+    inlineMath: [['$','$'],['\\(','\\)']],
+    displayMath: [['$$','$$'],['\\[','\\]']],
+    tags: 'ams'
+  },
+  options: {
+    skipHtmlTags: ['script','noscript','style','textarea','pre']
+  },
+  startup: {
+    typeset: true,   // auto-typeset the whole page on load (default, be explicit)
+    ready() {
+      MathJax.startup.defaultReady();
+      // Re-typeset whenever a <details> accordion is opened
+      MathJax.startup.promise.then(() => {
+        document.querySelectorAll('details').forEach(d => {
+          d.addEventListener('toggle', () => {
+            if (d.open) MathJax.typesetPromise([d]);
+          });
+        });
+      });
+    }
+  }
 };
 </script>
-<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<!-- defer: executes after full DOM parse so startup.typeset sees all content -->
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
 
 <!-- highlight.js -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" id="hljs-theme"/>
@@ -5840,10 +5861,10 @@ document.addEventListener('DOMContentLoaded', function() {
       hljs.highlightElement(block);
     }
   });
-  // MathJax re-render for dynamic content
-  if (typeof MathJax !== 'undefined') {
-    MathJax.typesetPromise?.();
-  }
+  // MathJax: if somehow startup didn't run (e.g. CDN slow), retry on load
+  window.addEventListener('load', () => {
+    if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise();
+  });
 });
 </script>
 </body>
